@@ -1,6 +1,8 @@
 package com.jhonnysga.bpenvivo
 
 import android.app.Activity
+import android.os.Handler
+import android.os.Looper
 import androidx.appcompat.app.AlertDialog
 import androidx.media3.common.C
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
@@ -12,8 +14,15 @@ import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
  * está cargando o reconectando, ofrece las alturas estándar y la elección
  * queda guardada (se aplica en cuanto el video entra). Antes el diálogo
  * salía en silencio en ese caso y la tecla MENU parecía no funcionar.
+ *
+ * Auto-cierre: si nadie elige en [AUTO_DISMISS_MS], el diálogo se cierra
+ * solo (en TV el menú de calidad se quedaba pegado sobre el video). El
+ * temporizador se cancela al cerrarse el diálogo por cualquier vía.
  */
 object QualityDialog {
+
+    /** Tiempo sin elegir antes de que el menú se cierre solo. */
+    private const val AUTO_DISMISS_MS = 10_000L
 
     fun show(
         activity: Activity,
@@ -33,7 +42,7 @@ object QualityDialog {
             if (cur == "auto") it.height == -1 else it.height.toString() == cur
         }.coerceAtLeast(0)
 
-        AlertDialog.Builder(activity, R.style.QualityDialogTheme)
+        val alert = AlertDialog.Builder(activity, R.style.QualityDialogTheme)
             .setTitle(R.string.quality_title)
             .setSingleChoiceItems(opts.map { it.label }.toTypedArray(), checked) { dialog, which ->
                 val opt = opts[which]
@@ -45,7 +54,15 @@ object QualityDialog {
                 onChosen?.invoke()
                 dialog.dismiss()
             }
-            .show()
+            .create()
+        // Auto-cierre por inactividad: programado al mostrar; el
+        // OnDismissListener lo cancela al cerrarse por cualquier vía
+        // (elección, botón atrás o el propio temporizador).
+        val handler = Handler(Looper.getMainLooper())
+        val autoDismiss = Runnable { if (alert.isShowing) alert.dismiss() }
+        alert.setOnDismissListener { handler.removeCallbacks(autoDismiss) }
+        alert.show()
+        handler.postDelayed(autoDismiss, AUTO_DISMISS_MS)
     }
 
     /** Alturas reales del stream según el selector de pistas (vacío si no hay). */

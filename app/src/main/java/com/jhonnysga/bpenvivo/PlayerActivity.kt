@@ -63,7 +63,7 @@ class PlayerActivity : AppCompatActivity() {
         private const val RETRY_BASE_MS = 2_000L
         private const val RETRY_MAX_MS = 30_000L
         /** Tiempo sin interacción antes de ocultar título y botón de calidad. */
-        private const val OVERLAY_HIDE_MS = 5_000L
+        private const val OVERLAY_HIDE_MS = 4_000L
         /** Segundos que el banner de canal queda visible al zapear. */
         private const val BANNER_SHOW_MS = 4_000L
     }
@@ -503,7 +503,14 @@ class PlayerActivity : AppCompatActivity() {
      * (aunque el stream esté cargando o reconectando).
      */
     private fun showQualityDialog() {
-        QualityDialog.show(this, trackSelector) { updateQualityLabel() }
+        QualityDialog.show(this, trackSelector) {
+            updateQualityLabel()
+            // Al elegir, los overlays se ocultan de inmediato en vez de
+            // esperar el temporizador; en TV el foco vuelve al
+            // reproductor para que el botón también desaparezca.
+            if (qualityButton.hasFocus()) playerView.requestFocus()
+            hideOverlays()
+        }
     }
 
     /** Reintento automático con backoff: la señal en vivo se recupera sola. */
