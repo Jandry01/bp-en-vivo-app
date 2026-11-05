@@ -14,7 +14,7 @@ import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 /**
  * Pantalla principal (teléfonos/tablets): lista de transmisiones en vivo
  * con "tirar para actualizar". Cada sabor muestra solo su fuente:
- * bplay → BéisbolPlay (Dailymotion, sin cuenta);
+ * bplay → BéisbolPlay (/tv/ → Rumble; respaldo Dailymotion, sin cuenta);
  * truenotv → TruenoTv (Thundernet, con login, Widevine).
  * Tocar una abre el reproductor.
  */
@@ -125,9 +125,15 @@ class MainActivity : AppCompatActivity() {
             val result = runCatching {
                 when (source) {
                     Source.BEISBOLPLAY -> {
-                        val live = DailymotionClient.fetchLive()
-                        // Si el API no trae nada, usar el respaldo local.
-                        if (live.isEmpty()) ChannelBackup.load() else live
+                        // Fuente principal (4.0.0): /tv/ → Rumble.
+                        val tv = runCatching { BeisbolPlayTvClient.fetchChannels() }
+                            .getOrDefault(emptyList())
+                        if (tv.isNotEmpty()) tv else {
+                            // Respaldo: la lista de Dailymotion como antes.
+                            val live = DailymotionClient.fetchLive()
+                            // Si el API no trae nada, usar el respaldo local.
+                            if (live.isEmpty()) ChannelBackup.load() else live
+                        }
                     }
                     Source.THUNDERNET -> ThundernetClient.getChannels()
                 }
@@ -205,7 +211,8 @@ class MainActivity : AppCompatActivity() {
         Thread {
             val url = runCatching {
                 when (source) {
-                    Source.BEISBOLPLAY -> DailymotionClient.extractStreamUrl(item.id)
+                    // Directa de Rumble si existe; si no, respaldo Dailymotion.
+                    Source.BEISBOLPLAY -> BeisbolPlayTvClient.resolveUrl(item)
                     Source.THUNDERNET -> ThundernetClient.getChannelStream(item.id).url
                 }
             }.getOrNull() ?: return@Thread
@@ -244,6 +251,15 @@ class MainActivity : AppCompatActivity() {
                 putExtra(EXTRA_SOURCE, source.name)
                 putStringArrayListExtra(EXTRA_CHANNEL_IDS, ids)
                 putStringArrayListExtra(EXTRA_CHANNEL_TITLES, titles)
+                // Vía directa (Rumble) y respaldo Dailymotion por canal.
+                putStringArrayListExtra(
+                    EXTRA_CHANNEL_STREAM_URLS,
+                    ArrayList(lastItems.map { it.streamUrl ?: "" })
+                )
+                putStringArrayListExtra(
+                    EXTRA_CHANNEL_DM_IDS,
+                    ArrayList(lastItems.map { it.dmId ?: "" })
+                )
                 putExtra(EXTRA_CHANNEL_INDEX, index)
             }
         )
@@ -255,6 +271,8 @@ class MainActivity : AppCompatActivity() {
         const val EXTRA_SOURCE = "source"
         const val EXTRA_CHANNEL_IDS = "channel_ids"
         const val EXTRA_CHANNEL_TITLES = "channel_titles"
+        const val EXTRA_CHANNEL_STREAM_URLS = "channel_stream_urls"
+        const val EXTRA_CHANNEL_DM_IDS = "channel_dm_ids"
         const val EXTRA_CHANNEL_INDEX = "channel_index"
     }
 }

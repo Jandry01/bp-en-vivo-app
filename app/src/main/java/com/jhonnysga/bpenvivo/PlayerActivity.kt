@@ -23,8 +23,10 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
 import androidx.media3.ui.PlayerView
+import com.jhonnysga.bpenvivo.MainActivity.Companion.EXTRA_CHANNEL_DM_IDS
 import com.jhonnysga.bpenvivo.MainActivity.Companion.EXTRA_CHANNEL_IDS
 import com.jhonnysga.bpenvivo.MainActivity.Companion.EXTRA_CHANNEL_INDEX
+import com.jhonnysga.bpenvivo.MainActivity.Companion.EXTRA_CHANNEL_STREAM_URLS
 import com.jhonnysga.bpenvivo.MainActivity.Companion.EXTRA_CHANNEL_TITLES
 import com.jhonnysga.bpenvivo.MainActivity.Companion.EXTRA_SOURCE
 import com.jhonnysga.bpenvivo.MainActivity.Companion.EXTRA_STREAM_ID
@@ -33,12 +35,16 @@ import com.jhonnysga.bpenvivo.MainActivity.Source
 
 /**
  * Reproductor a pantalla completa (teléfono y TV), optimizado para HLS en
- * vivo de Dailymotion servido directo al dispositivo, sin pasar por el PC.
+ * vivo servido directo al dispositivo, sin pasar por el PC.
  *
- * Flujo: al iniciar, la app extrae la URL maestra (.m3u8) del video en el
- * propio dispositivo (DailymotionClient) y la reproduce con ExoPlayer por
- * la vía de datos por defecto, igual que el preview de la guía. La IP que
- * pide el stream es la misma que lo reproduce, como exige el token.
+ * Flujo BéisbolPlay (4.0.0): si el canal trae vía directa (Rumble, de
+ * beisbolplay.com/tv/) se reproduce tal cual con ExoPlayer por la vía de
+ * datos por defecto, igual que el preview de la guía. Sin vía directa, la
+ * app extrae la URL maestra (.m3u8) del video en el propio dispositivo
+ * (DailymotionClient; la IP que pide el stream es la misma que lo
+ * reproduce, como exige el token). Si la vía de Rumble agota los
+ * reintentos y el canal tiene par seguro en Dailymotion (dmId), se
+ * intenta una vez por esa vía antes de mostrar el error.
  *
  * Estrategia anti-trabones:
  *  1. Tope por defecto en 720p (2.18 Mbps): nítido y estable; el usuario
@@ -89,7 +95,15 @@ class PlayerActivity : AppCompatActivity() {
     /** Lista completa para zapear con el control (TV). */
     private var channelIds: List<String> = emptyList()
     private var channelTitles: List<String> = emptyList()
+    /** Vía directa (Rumble) por canal; "" = sin vía directa. */
+    private var channelStreamUrls: List<String> = emptyList()
+    /** Respaldo Dailymotion por canal; "" = sin par seguro. */
+    private var channelDmIds: List<String> = emptyList()
     private var currentIndex: Int = 0
+    /** El respaldo Dailymotion se intenta una sola vez por canal. */
+    private var dmFallbackTried = false
+    /** Tras el respaldo, los reintentos siguen por Dailymotion. */
+    private var usingDmFallback = false
     private val bannerHideRunnable = Runnable { hideChannelBanner() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -102,6 +116,8 @@ class PlayerActivity : AppCompatActivity() {
             .getOrDefault(Source.BEISBOLPLAY)
         channelIds = intent.getStringArrayListExtra(EXTRA_CHANNEL_IDS).orEmpty()
         channelTitles = intent.getStringArrayListExtra(EXTRA_CHANNEL_TITLES).orEmpty()
+        channelStreamUrls = intent.getStringArrayListExtra(EXTRA_CHANNEL_STREAM_URLS).orEmpty()
+        channelDmIds = intent.getStringArrayListExtra(EXTRA_CHANNEL_DM_IDS).orEmpty()
         currentIndex = intent.getIntExtra(EXTRA_CHANNEL_INDEX, 0)
             .coerceIn(0, (channelIds.size - 1).coerceAtLeast(0))
         if (channelIds.isNotEmpty()) {
@@ -131,6 +147,8 @@ class PlayerActivity : AppCompatActivity() {
         updateQualityLabel()
         retryButton.setOnClickListener {
             retryCount = 0
+            dmFallbackTried = false
+            usingDmFallback = false
             startPlayback()
         }
         hideSystemBars()
@@ -262,8 +280,18 @@ class PlayerActivity : AppCompatActivity() {
         streamTitle = channelTitles.getOrElse(currentIndex) { streamId }
         titleView.text = streamTitle
         retryCount = 0
+        dmFallbackTried = false
+        usingDmFallback = false
         startPlayback()
     }
+
+    /** Vía directa (Rumble) del canal actual; null si no trae. */
+    private fun currentStreamUrl(): String? =
+        channelStreamUrls.getOrNull(currentIndex)?.takeIf { it.isNotBlank() }
+
+    /** ID de Dailymotion de respaldo del canal actual; null si no hay par. */
+    private fun currentDmId(): String? =
+        channelDmIds.getOrNull(currentIndex)?.takeIf { it.isNotBlank() }
 
     /** Banner profesional con número + canal + programa; se desvanece solo. */
     private fun showChannelBanner() {
@@ -298,6 +326,8 @@ class PlayerActivity : AppCompatActivity() {
     override fun onStart() {
         super.onStart()
         retryCount = 0
+        dmFallbackTried = false
+        usingDmFallback = false
         startPlayback()
     }
 
@@ -372,9 +402,25 @@ class PlayerActivity : AppCompatActivity() {
         Thread {
             val result = runCatching {
                 when (source) {
-                    Source.BEISBOLPLAY -> ResolvedStream(
-                        DailymotionClient.extractStreamUrl(streamId), null, emptyMap()
-                    )
+                    Source.BEISBOLPLAY -> {
+                        val dmId = currentDmId()
+                        val direct = currentStreamUrl()
+                        when {
+                            // Respaldo activo: extraer de Dailymotion
+                            // (URL fresca en cada reintento, como siempre).
+                            usingDmFallback && dmId != null -> ResolvedStream(
+                                DailymotionClient.extractStreamUrl(dmId), null, emptyMap()
+                            )
+                            // Vía principal 4.0.0: HLS directa de Rumble.
+                            direct != null -> ResolvedStream(direct, null, emptyMap())
+                            // Sin vía directa: flujo Dailymotion clásico
+                            // (por el par seguro si lo hay; si no, por el id).
+                            else -> ResolvedStream(
+                                DailymotionClient.extractStreamUrl(dmId ?: streamId),
+                                null, emptyMap()
+                            )
+                        }
+                    }
                     Source.THUNDERNET -> ThundernetClient.getChannelStream(streamId).let {
                         ResolvedStream(it.url, it.drmLicenseUrl, it.drmHeaders)
                     }
@@ -463,9 +509,19 @@ class PlayerActivity : AppCompatActivity() {
     /** Reintento automático con backoff: la señal en vivo se recupera sola. */
     private fun scheduleRetry() {
         if (retryCount >= MAX_RETRIES) {
-            statusView.visibility = View.GONE
-            errorView.visibility = View.VISIBLE
-            retryButton.requestFocus() // que el control remoto pueda pulsar Reintentar
+            // Respaldo Dailymotion (4.0.0): si la vía de Rumble agotó los
+            // reintentos y el canal tiene par seguro en Dailymotion, se
+            // pasa a esa vía una sola vez antes de rendirse.
+            if (source == Source.BEISBOLPLAY && !dmFallbackTried &&
+                currentStreamUrl() != null && currentDmId() != null
+            ) {
+                dmFallbackTried = true
+                usingDmFallback = true
+                retryCount = 0
+                startPlayback()
+                return
+            }
+            showPlaybackError()
             return
         }
         retryCount++
@@ -476,6 +532,13 @@ class PlayerActivity : AppCompatActivity() {
         val r = Runnable { startPlayback() }
         retryRunnable = r
         handler.postDelayed(r, delay)
+    }
+
+    /** Error definitivo: vista de error con el botón Reintentar enfocado. */
+    private fun showPlaybackError() {
+        statusView.visibility = View.GONE
+        errorView.visibility = View.VISIBLE
+        retryButton.requestFocus() // que el control remoto pueda pulsar Reintentar
     }
 
     private fun cancelRetry() {

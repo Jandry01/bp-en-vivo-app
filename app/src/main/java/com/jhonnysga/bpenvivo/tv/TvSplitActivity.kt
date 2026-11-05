@@ -13,8 +13,11 @@ import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.ui.PlayerView
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import com.jhonnysga.bpenvivo.BeisbolPlayTvClient
 import com.jhonnysga.bpenvivo.DailymotionClient
+import com.jhonnysga.bpenvivo.MainActivity.Companion.EXTRA_CHANNEL_DM_IDS
 import com.jhonnysga.bpenvivo.MainActivity.Companion.EXTRA_CHANNEL_IDS
+import com.jhonnysga.bpenvivo.MainActivity.Companion.EXTRA_CHANNEL_STREAM_URLS
 import com.jhonnysga.bpenvivo.MainActivity.Companion.EXTRA_CHANNEL_INDEX
 import com.jhonnysga.bpenvivo.MainActivity.Companion.EXTRA_CHANNEL_TITLES
 import com.jhonnysga.bpenvivo.MainActivity.Companion.EXTRA_SOURCE
@@ -93,7 +96,11 @@ class TvSplitActivity : AppCompatActivity() {
         Thread {
             val result = runCatching {
                 if (!isTrueno) {
-                    DailymotionClient.fetchLive()
+                    // Fuente principal (4.0.0): /tv/ → Rumble.
+                    val tv = runCatching { BeisbolPlayTvClient.fetchChannels() }
+                        .getOrDefault(emptyList())
+                    // Respaldo: la lista de Dailymotion como antes.
+                    if (tv.isNotEmpty()) tv else DailymotionClient.fetchLive()
                 } else if (ThundernetClient.isLoggedIn()) {
                     ThundernetClient.getChannels()
                 } else emptyList()
@@ -172,7 +179,8 @@ class TvSplitActivity : AppCompatActivity() {
             }
         Thread {
             val url = runCatching {
-                if (!isTrueno) DailymotionClient.extractStreamUrl(item.id)
+                // Directa de Rumble si existe; si no, respaldo Dailymotion.
+                if (!isTrueno) BeisbolPlayTvClient.resolveUrl(item)
                 else ThundernetClient.getChannelStream(item.id).url
             }.getOrNull() ?: return@Thread
             runOnUiThread {
@@ -199,6 +207,15 @@ class TvSplitActivity : AppCompatActivity() {
                 putExtra(EXTRA_SOURCE, if (isTrueno) Source.THUNDERNET.name else Source.BEISBOLPLAY.name)
                 putStringArrayListExtra(EXTRA_CHANNEL_IDS, ids)
                 putStringArrayListExtra(EXTRA_CHANNEL_TITLES, titles)
+                // Vía directa (Rumble) y respaldo Dailymotion por canal.
+                putStringArrayListExtra(
+                    EXTRA_CHANNEL_STREAM_URLS,
+                    ArrayList(items.map { it.streamUrl ?: "" })
+                )
+                putStringArrayListExtra(
+                    EXTRA_CHANNEL_DM_IDS,
+                    ArrayList(items.map { it.dmId ?: "" })
+                )
                 putExtra(EXTRA_CHANNEL_INDEX, index)
             }
         )
