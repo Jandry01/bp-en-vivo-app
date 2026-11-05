@@ -6,6 +6,7 @@ import android.os.Handler
 import android.os.Looper
 import android.view.KeyEvent
 import android.view.View
+import android.widget.ImageView
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.media3.exoplayer.ExoPlayer
@@ -15,6 +16,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.jhonnysga.bpenvivo.BeisbolPlayTvClient
 import com.jhonnysga.bpenvivo.DailymotionClient
+import com.jhonnysga.bpenvivo.ImageLoader
 import com.jhonnysga.bpenvivo.MainActivity.Companion.EXTRA_CHANNEL_DM_IDS
 import com.jhonnysga.bpenvivo.MainActivity.Companion.EXTRA_CHANNEL_IDS
 import com.jhonnysga.bpenvivo.MainActivity.Companion.EXTRA_CHANNEL_STREAM_URLS
@@ -55,6 +57,8 @@ class TvSplitActivity : AppCompatActivity() {
 
     private lateinit var guideList: RecyclerView
     private lateinit var guideStatus: TextView
+    private lateinit var guideCardContainer: View
+    private lateinit var guideCard: ImageView
     private lateinit var previewView: PlayerView
     private lateinit var previewChannel: TextView
     private lateinit var previewProgram: TextView
@@ -82,6 +86,8 @@ class TvSplitActivity : AppCompatActivity() {
 
         guideList = findViewById(R.id.tv_guide_list)
         guideStatus = findViewById(R.id.tv_guide_status)
+        guideCardContainer = findViewById(R.id.tv_guide_card_container)
+        guideCard = findViewById(R.id.tv_guide_card)
         previewView = findViewById(R.id.tv_preview_player)
         previewChannel = findViewById(R.id.tv_preview_channel)
         previewProgram = findViewById(R.id.tv_preview_program)
@@ -163,6 +169,7 @@ class TvSplitActivity : AppCompatActivity() {
         val prog = item.programa?.takeIf { it.isNotBlank() } ?: item.title
         previewChannel.text = chan
         previewProgram.text = prog
+        updateGuideCard(item)
 
         previewPlayer?.release()
         // Selector con la calidad guardada: la misma que usa el fullscreen.
@@ -190,6 +197,22 @@ class TvSplitActivity : AppCompatActivity() {
                 exo.play()
             }
         }.start()
+    }
+
+    /**
+     * Tarjeta del canal al pie de la guía (abajo a la izquierda): la
+     * imagen que trae su tarjeta en beisbolplay.com/tv/. Se actualiza
+     * desde previewChannel, es decir, con el mismo debounce de 350 ms
+     * del foco. Sin imagen, el bloque se oculta.
+     */
+    private fun updateGuideCard(item: StreamItem) {
+        val img = item.cardImage?.takeIf { it.isNotBlank() }
+        if (img == null) {
+            guideCardContainer.visibility = View.GONE
+        } else {
+            guideCardContainer.visibility = View.VISIBLE
+            ImageLoader.load(img, guideCard)
+        }
     }
 
     private fun showQualityDialog() {

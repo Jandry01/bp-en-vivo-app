@@ -42,6 +42,27 @@
             android:layout_height="0dp"
             android:layout_weight="1" />
 
+        <!-- Tarjeta del canal enfocado (la imagen que trae su tarjeta
+             en beisbolplay.com/tv/); se oculta si el canal no trae. -->
+        <FrameLayout
+            android:id="@+id/tv_guide_card_container"
+            android:layout_width="match_parent"
+            android:layout_height="176dp"
+            android:layout_marginStart="16dp"
+            android:layout_marginTop="8dp"
+            android:layout_marginEnd="16dp"
+            android:layout_marginBottom="16dp"
+            android:visibility="gone">
+
+            <ImageView
+                android:id="@+id/tv_guide_card"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:contentDescription="@null"
+                android:scaleType="centerCrop" />
+
+        </FrameLayout>
+
     </LinearLayout>
 
     <!-- Preview -->
