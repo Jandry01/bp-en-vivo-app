@@ -88,8 +88,10 @@ object DailymotionClient {
         return out
     }
 
-    /** Nombre del canal según el título (igual que el backend). */
-    private fun channelName(title: String): String? {
+    /** Nombre del canal según el título (igual que el backend).
+     *  Lo reutiliza BeisbolPlayTvClient para derivar el canal de las
+     *  tarjetas de /tv/ que no son de un canal fijo. */
+    fun channelName(title: String): String? {
         val t = title.uppercase()
         return when {
             "1BN" in t -> "1 Baseball Network Internacional"
