@@ -1,6 +1,6 @@
 # bplay (APK)
 
-App Android para ver las transmisiones en vivo de BeisbolPlay, con
+App Android para mirar las transmisiones en vivo de BeisbolPlay, con
 temática similar a la app oficial: lista los partidos al aire y los
 reproduce a pantalla completa. Funciona en teléfonos y en Android TV /
 Fire TV Stick. **No depende de ningún servidor ni de la PC**: todo se
